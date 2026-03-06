@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RO-NEXUS | Weather Grid</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Leaflet JS & CSS for the Map -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <!-- Google Fonts for Futuristic Look -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        display: ['Orbitron', 'sans-serif'],
+                        mono: ['"Share Tech Mono"', 'monospace'],
+                    },
+                    colors: {
+                        cyberBase: '#050b14',
+                        cyberDark: '#0a1424',
+                        neonCyan: '#00f0ff',
+                        neonMagenta: '#ff003c',
+                        neonGreen: '#00ff66',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            background-color: #050b14;
+            color: #00f0ff;
+            overflow: hidden; /* Prevent scrolling, it's a dashboard */
+        }
+
+        /* Scanline Overlay */
+        .scanlines {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+            background-size: 100% 4px, 3px 100%;
+            z-index: 50;
+            pointer-events: none;
+            opacity: 0.6;
+        }
+
+        /* Map Styling overrides to make it dark and futuristic */
+        #map {
+            background-color: #050b14;
+            height: 100%;
+            width: 100%;
+            z-index: 10;
+        }
+        .leaflet-container {
+            font-family: 'Share Tech Mono', monospace;
+        }
+        .leaflet-bar a {
+            background-color: #0a1424 !important;
+            color: #00f0ff !important;
+            border-color: #00f0ff !important;
+        }
+        
+        /* Custom glowing map markers */
+        .cyber-marker {
+            background: rgba(0, 240, 255, 0.1);
+            border: 1px solid #00f0ff;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #fff;
+            font-size: 12px;
+            font-weight: bold;
+            text-shadow: 0 0 5px #00f0ff;
+            box-shadow: 0 0 10px rgba(0, 240, 255, 0.5), inset 0 0 5px rgba(0, 240, 255, 0.5);
+            transition: all 0.3s ease;
+            cursor: pointer;
+            backdrop-filter: blur(2px);
+        }
+        .cyber-marker:hover, .cyber-marker.active {
+            transform: scale(1.3);
+            background: rgba(255, 0, 60, 0.2);
+            border-color: #ff003c;
+            color: #ff003c;
+            text-shadow: 0 0 5px #ff003c;
+            box-shadow: 0 0 15px rgba(255, 0, 60, 0.8), inset 0 0 10px rgba(255, 0, 60, 0.5);
+            z-index: 1000 !important;
+        }
+
+        /* Glitch Effect for Title */
+        .glitch {
+            position: relative;
+        }
+        .glitch::before, .glitch::after {
+            content: attr(data-text);
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            opacity: 0.8;
+        }
+        .glitch::before {
+            left: 2px;
+            text-shadow: -2px 0 #ff003c;
+            clip: rect(24px, 550px, 90px, 0);
+            animation: glitch-anim 3s infinite linear alternate-reverse;
+        }
+        .glitch::after {
+            left: -2px;
+            text-shadow: -2px 0 #00f0ff;
+            clip: rect(85px, 550px, 140px, 0);
+            animation: glitch-anim 2.5s infinite linear alternate-reverse;
+        }
+        @keyframes glitch-anim {
+            0% { clip: rect(10px, 9999px, 80px, 0); }
+            20% { clip: rect(80px, 9999px, 20px, 0); }
+            40% { clip: rect(30px, 9999px, 60px, 0); }
+            60% { clip: rect(90px, 9999px, 10px, 0); }
+            80% { clip: rect(40px, 9999px, 70px, 0); }
+            100% { clip: rect(20px, 9999px, 90px, 0); }
+        }
+
+        /* Glass Panel HUD */
+        .hud-panel {
+            background: rgba(10, 20, 36, 0.7);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(0, 240, 255, 0.3);
+            box-shadow: 0 0 20px rgba(0, 240, 255, 0.1), inset 0 0 20px rgba(0, 240, 255, 0.05);
+        }
+
+        .hud-corner {
+            position: absolute;
+            width: 10px;
+            height: 10px;
+            border: 2px solid #00f0ff;
+        }
+        .tl { top: -1px; left: -1px; border-right: none; border-bottom: none; }
+        .tr { top: -1px; right: -1px; border-left: none; border-bottom: none; }
+        .bl { bottom: -1px; left: -1px; border-right: none; border-top: none; }
+        .br { bottom: -1px; right: -1px; border-left: none; border-top: none; }
+
+        /* Loader */
+        .loader {
+            border: 3px solid rgba(0, 240, 255, 0.1);
+            border-top: 3px solid #00f0ff;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #050b14; }
+        ::-webkit-scrollbar-thumb { background: #00f0ff; }
+        
+        .animated-border {
+            position: relative;
+        }
+        .animated-border::after {
+            content: '';
+            position: absolute;
+            bottom: 0; left: 0; width: 100%; height: 1px;
+            background: linear-gradient(90deg, transparent, #00f0ff, transparent);
+            animation: scan-horizontal 2s linear infinite;
+        }
+        @keyframes scan-horizontal {
+            0% { transform: translateX(-100%); }
+            100% { transform: translateX(100%); }
+        }
+    </style>
+</head>
+<body class="flex flex-col h-screen w-screen selection:bg-neonMagenta selection:text-white">
+
+    <!-- Cyberpunk CRT Scanline Effect -->
+    <div class="scanlines"></div>
+
+    <!-- Header -->
+    <header class="hud-panel relative z-40 px-6 py-4 flex justify-between items-center border-b border-neonCyan/30">
+        <div class="hud-corner bl"></div>
+        <div class="hud-corner br"></div>
+        
+        <div class="flex items-center gap-4">
+            <svg class="w-8 h-8 text-neonCyan animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z"></path></svg>
+            <h1 class="font-display text-2xl font-bold tracking-[0.2em] text-neonCyan glitch" data-text="RO-METEO NEXUS">RO-METEO NEXUS</h1>
+        </div>
+        
+        <div class="flex items-center gap-6 font-mono text-xs">
+            <div class="flex flex-col items-end">
+                <span class="text-neonCyan/50">SYSTEM STATUS</span>
+                <span class="text-neonGreen animate-pulse flex items-center gap-2"><div class="w-2 h-2 bg-neonGreen rounded-full"></div> ONLINE & SYNCED</span>
+            </div>
+            <div class="flex flex-col items-end">
+                <span class="text-neonCyan/50">LOCAL TIME</span>
+                <span id="clock" class="text-white">00:00:00</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 flex overflow-hidden relative z-20">
+        
+        <!-- Loading Overlay -->
+        <div id="loader-overlay" class="absolute inset-0 bg-cyberBase/90 z-50 flex flex-col items-center justify-center font-mono">
+            <div class="loader mb-4"></div>
+            <p class="text-neonCyan animate-pulse tracking-widest">UPLINKING TO SATELLITE NETWORK...</p>
+            <p class="text-neonCyan/50 text-xs mt-2">Fetching meteorological data for 42 regional nodes</p>
+        </div>
+
+        <!-- The Interactive Map -->
+        <div class="flex-1 relative">
+            <div id="map"></div>
+            
+            <!-- Targeting crosshair overlay -->
+            <div class="absolute inset-0 pointer-events-none flex items-center justify-center opacity-20 z-20">
+                <div class="w-[400px] h-[400px] border border-neonCyan rounded-full relative">
+                    <div class="absolute top-0 bottom-0 left-1/2 w-px bg-neonCyan"></div>
+                    <div class="absolute left-0 right-0 top-1/2 h-px bg-neonCyan"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Sidebar / HUD Information -->
+        <aside class="w-96 hud-panel border-l border-neonCyan/30 flex flex-col p-6 z-30">
+            <div class="hud-corner tl"></div>
+            <div class="hud-corner bl"></div>
+
+            <!-- Target Selection Details -->
+            <div class="mb-8">
+                <h2 class="font-mono text-xs text-neonCyan/50 tracking-[0.3em] mb-2 animated-border pb-2">SELECTED SECTOR</h2>
+                <div id="selected-county" class="font-display text-3xl font-bold text-white mb-1">AWAITING INPUT</div>
+                <div id="selected-city" class="font-mono text-sm text-neonCyan/70">Click a node on the grid</div>
+            </div>
+
+            <!-- Meteorological Data -->
+            <div id="weather-details" class="flex-1 flex flex-col gap-6 opacity-30 transition-opacity duration-500">
+                
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="bg-cyberBase/50 border border-neonCyan/20 p-4 rounded-sm relative overflow-hidden">
+                        <div class="absolute top-0 left-0 w-1 h-full bg-neonCyan"></div>
+                        <span class="font-mono text-[10px] text-neonCyan/50 tracking-widest block mb-1">TEMPERATURE</span>
+                        <div class="font-display text-4xl font-bold text-white flex items-start">
+                            <span id="temp-val">--</span><span class="text-lg text-neonCyan">°C</span>
+                        </div>
+                    </div>
+                    
+                    <div class="bg-cyberBase/50 border border-neonCyan/20 p-4 rounded-sm relative overflow-hidden">
+                        <div class="absolute top-0 left-0 w-1 h-full bg-neonMagenta"></div>
+                        <span class="font-mono text-[10px] text-neonCyan/50 tracking-widest block mb-1">WIND SPEED</span>
+                        <div class="font-display text-3xl font-bold text-white flex items-start mt-1">
+                            <span id="wind-val">--</span><span class="text-sm text-neonMagenta ml-1 mt-2">km/h</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-cyberBase/50 border border-neonCyan/20 p-4 rounded-sm relative">
+                    <span class="font-mono text-[10px] text-neonCyan/50 tracking-widest block mb-2">ATMOSPHERIC CONDITION</span>
+                    <div id="weather-condition" class="font-mono text-lg text-neonGreen font-bold tracking-widest">
+                        -- // --
+                    </div>
+                    
+                    <!-- Decorative bars -->
+                    <div class="w-full flex gap-1 mt-4">
+                        <div class="h-1 w-full bg-neonGreen/80"></div>
+                        <div class="h-1 w-full bg-neonGreen/60"></div>
+                        <div class="h-1 w-full bg-neonGreen/40"></div>
+                        <div class="h-1 w-12 bg-neonGreen/20"></div>
+                    </div>
+                </div>
+
+                <div class="mt-auto">
+                    <span class="font-mono text-[10px] text-neonCyan/50 tracking-widest block mb-2 animated-border pb-2">DATA STREAM TERMINAL</span>
+                    <div class="bg-black/50 p-3 h-32 overflow-hidden border border-neonCyan/10 font-mono text-[10px] text-neonCyan/60" id="terminal-log">
+                        > INITIATING SEQUENCE...<br>
+                        > SATELLITE LINK ESTABLISHED...<br>
+                        > WAITING FOR NODE SELECTION...<br>
+                    </div>
+                </div>
+            </div>
+        </aside>
+    </main>
+
+    <!-- Logic Script -->
+    <script>
+        // 1. Romania Counties Data (Lat/Lon coordinates for the capitals)
+        const counties = [
+            { id: "AB", name: "Alba", city: "Alba Iulia", lat: 46.0667, lon: 23.5833 },
+            { id: "AR", name: "Arad", city: "Arad", lat: 46.1833, lon: 21.3167 },
+            { id: "AG", name: "Argeș", city: "Pitești", lat: 44.8500, lon: 24.8667 },
+            { id: "BC", name: "Bacău", city: "Bacău", lat: 46.5667, lon: 26.9000 },
+            { id: "BH", name: "Bihor", city: "Oradea", lat: 47.0500, lon: 21.9333 },
+            { id: "BN", name: "Bistrița-Năsăud", city: "Bistrița", lat: 47.1333, lon: 24.4833 },
+            { id: "BT", name: "Botoșani", city: "Botoșani", lat: 47.7500, lon: 26.6667 },
+            { id: "BR", name: "Brăila", city: "Brăila", lat: 45.2833, lon: 27.9833 },
+            { id: "BV", name: "Brașov", city: "Brașov", lat: 45.6500, lon: 25.5833 },
+            { id: "B",  name: "București", city: "București", lat: 44.4325, lon: 26.1039 },
+            { id: "BZ", name: "Buzău", city: "Buzău", lat: 45.1500, lon: 26.8167 },
+            { id: "CS", name: "Caraș-Severin", city: "Reșița", lat: 45.3000, lon: 21.8833 },
+            { id: "CL", name: "Călărași", city: "Călărași", lat: 44.2000, lon: 27.3333 },
+            { id: "CJ", name: "Cluj", city: "Cluj-Napoca", lat: 46.7667, lon: 23.6000 },
+            { id: "CT", name: "Constanța", city: "Constanța", lat: 44.1833, lon: 28.6500 },
+            { id: "CV", name: "Covasna", city: "Sfântu Gheorghe", lat: 45.8667, lon: 25.7833 },
+            { id: "DB", name: "Dâmbovița", city: "Târgoviște", lat: 44.9333, lon: 25.4500 },
+            { id: "DJ", name: "Dolj", city: "Craiova", lat: 44.3333, lon: 23.8000 },
+            { id: "GL", name: "Galați", city: "Galați", lat: 45.4333, lon: 28.0500 },
+            { id: "GR", name: "Giurgiu", city: "Giurgiu", lat: 43.8833, lon: 25.9667 },
+            { id: "GJ", name: "Gorj", city: "Târgu Jiu", lat: 45.0333, lon: 23.2833 },
+            { id: "HR", name: "Harghita", city: "Miercurea Ciuc", lat: 46.3500, lon: 25.8000 },
+            { id: "HD", name: "Hunedoara", city: "Deva", lat: 45.8833, lon: 22.9000 },
+            { id: "IL", name: "Ialomița", city: "Slobozia", lat: 44.5667, lon: 27.3667 },
+            { id: "IS", name: "Iași", city: "Iași", lat: 47.1667, lon: 27.6000 },
+            { id: "IF", name: "Ilfov", city: "Buftea", lat: 44.5667, lon: 25.9500 },
+            { id: "MM", name: "Maramureș", city: "Baia Mare", lat: 47.6500, lon: 23.5667 },
+            { id: "MH", name: "Mehedinți", city: "Drobeta-Turnu Severin", lat: 44.6333, lon: 22.6500 },
+            { id: "MS", name: "Mureș", city: "Târgu Mureș", lat: 46.5500, lon: 24.5667 },
+            { id: "NT", name: "Neamț", city: "Piatra Neamț", lat: 46.9167, lon: 26.3667 },
+            { id: "OT", name: "Olt", city: "Slatina", lat: 44.4333, lon: 24.3667 },
+            { id: "PH", name: "Prahova", city: "Ploiești", lat: 44.9500, lon: 26.0167 },
+            { id: "SM", name: "Satu Mare", city: "Satu Mare", lat: 47.8000, lon: 22.8833 },
+            { id: "SJ", name: "Sălaj", city: "Zalău", lat: 47.2000, lon: 23.0500 },
+            { id: "SB", name: "Sibiu", city: "Sibiu", lat: 45.8000, lon: 24.1500 },
+            { id: "SV", name: "Suceava", city: "Suceava", lat: 47.6333, lon: 26.2500 },
+            { id: "TR", name: "Teleorman", city: "Alexandria", lat: 43.9667, lon: 25.3333 },
+            { id: "TM", name: "Timiș", city: "Timișoara", lat: 45.7500, lon: 21.2333 },
+            { id: "TL", name: "Tulcea", city: "Tulcea", lat: 45.1667, lon: 28.8000 },
+            { id: "VS", name: "Vaslui", city: "Vaslui", lat: 46.6333, lon: 27.7333 },
+            { id: "VL", name: "Vâlcea", city: "Râmnicu Vâlcea", lat: 45.1000, lon: 24.3667 },
+            { id: "VN", name: "Vrancea", city: "Focșani", lat: 45.7000, lon: 27.1833 }
+        ];
+
+        // 2. Weather Code Translator (WMO Standard mapped to Cyberpunk jargon)
+        function translateWeatherCode(code) {
+            if (code === 0) return { text: "CLEAR_SKY_OPTIMAL", color: "text-neonGreen", bg: "bg-neonGreen" };
+            if (code >= 1 && code <= 3) return { text: "PARTIAL_CLOUD_INTERFERENCE", color: "text-neonCyan", bg: "bg-neonCyan" };
+            if (code === 45 || code === 48) return { text: "DENSE_FOG_VISIBILITY_LOW", color: "text-yellow-400", bg: "bg-yellow-400" };
+            if (code >= 51 && code <= 55) return { text: "LIGHT_PRECIPITATION_DETECTED", color: "text-blue-400", bg: "bg-blue-400" };
+            if (code >= 61 && code <= 65) return { text: "HEAVY_RAIN_WARNING", color: "text-neonMagenta", bg: "bg-neonMagenta" };
+            if (code >= 71 && code <= 77) return { text: "SNOW_FALL_DETECTED", color: "text-white", bg: "bg-white" };
+            if (code >= 95 && code <= 99) return { text: "THUNDERSTORM_HAZARD_ACTIVE", color: "text-red-500", bg: "bg-red-500" };
+            return { text: "UNKNOWN_ANOMALY", color: "text-neonCyan", bg: "bg-neonCyan" };
+        }
+
+        // DOM Elements
+        const terminalLog = document.getElementById('terminal-log');
+        let activeMarker = null;
+
+        function logTerminal(message) {
+            const time = new Date().toLocaleTimeString('en-US', { hour12: false, hour: "numeric", minute: "numeric", second: "numeric" });
+            terminalLog.innerHTML = `[${time}] > ${message}<br>` + terminalLog.innerHTML;
+        }
+
+        // Live Clock
+        setInterval(() => {
+            document.getElementById('clock').innerText = new Date().toLocaleTimeString('en-US', { hour12: false });
+        }, 1000);
+
+        // 3. Initialize Leaflet Map
+        // Dark futuristic tiles from CartoDB
+        const map = L.map('map', {
+            zoomControl: false,
+            attributionControl: false
+        }).setView([45.9, 24.9], 7); // Centered on Romania
+
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png', {
+            maxZoom: 19
+        }).addTo(map);
+
+        // Add custom zoom controls top-right to fit design
+        L.control.zoom({ position: 'topright' }).addTo(map);
+
+        // 4. Fetch Weather Data concurrently for all points
+        async function initWeatherData() {
+            try {
+                logTerminal("PREPARING DATA REQUESTS...");
+                
+                // Open-Meteo allows fetching multiple coordinates separated by commas
+                const lats = counties.map(c => c.lat).join(',');
+                const lons = counties.map(c => c.lon).join(',');
+                const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&current_weather=true`;
+                
+                logTerminal("TRANSMITTING TO OPEN-METEO SATELLITE...");
+                
+                const response = await fetch(url);
+                const data = await response.json();
+
+                // Open-Meteo returns an array of objects when multiple coordinates are requested
+                if (Array.isArray(data)) {
+                    data.forEach((weatherNode, index) => {
+                        counties[index].weather = weatherNode.current_weather;
+                    });
+                } else if (data.current_weather) {
+                    // Fallback just in case it returns single obj (shouldn't happen with our request)
+                    counties[0].weather = data.current_weather;
+                }
+
+                logTerminal("DATA PACKETS RECEIVED SUCCESSFULLY.");
+                renderMapMarkers();
+                
+                // Hide Loader
+                document.getElementById('loader-overlay').style.opacity = '0';
+                setTimeout(() => document.getElementById('loader-overlay').style.display = 'none', 500);
+
+            } catch (error) {
+                console.error(error);
+                logTerminal("<span class='text-neonMagenta'>ERROR: CONNECTION LOST</span>");
+                document.getElementById('loader-overlay').innerHTML = "<div class='text-neonMagenta font-display text-2xl'>CONNECTION FAILED</div>";
+            }
+        }
+
+        // 5. Render Markers on Map
+        function renderMapMarkers() {
+            counties.forEach((county) => {
+                const temp = Math.round(county.weather.temperature);
+                
+                // Create custom HTML icon
+                const iconHtml = `
+                    <div class="cyber-marker w-10 h-10" id="marker-${county.id}">
+                        ${temp}°
+                    </div>
+                `;
+                
+                const icon = L.divIcon({
+                    className: 'custom-leaflet-icon', // removes default white square
+                    html: iconHtml,
+                    iconSize: [40, 40],
+                    iconAnchor: [20, 20]
+                });
+
+                const marker = L.marker([county.lat, county.lon], { icon: icon }).addTo(map);
+
+                // Handle click interaction
+                marker.on('click', () => {
+                    updateHUD(county);
+                    
+                    // Style the active marker
+                    document.querySelectorAll('.cyber-marker').forEach(el => el.classList.remove('active'));
+                    document.getElementById(`marker-${county.id}`).classList.add('active');
+                });
+            });
+        }
+
+        // 6. Update HUD Information on Click
+        function updateHUD(county) {
+            logTerminal(`ACCESSING NODE: [${county.id}] ${county.name.toUpperCase()}`);
+            
+            // UI Elements
+            const detailsPanel = document.getElementById('weather-details');
+            
+            // Add glitch effect temporarily
+            detailsPanel.style.opacity = '0.1';
+            
+            setTimeout(() => {
+                // Texts
+                document.getElementById('selected-county').innerText = county.name.toUpperCase();
+                document.getElementById('selected-city').innerText = `CAPITAL: ${county.city.toUpperCase()}`;
+                
+                // Data
+                document.getElementById('temp-val').innerText = county.weather.temperature;
+                document.getElementById('wind-val').innerText = county.weather.windspeed;
+                
+                // Condition mapping
+                const condition = translateWeatherCode(county.weather.weathercode);
+                const condEl = document.getElementById('weather-condition');
+                condEl.innerText = condition.text;
+                
+                // Update colors dynamically based on weather
+                condEl.className = `font-mono text-lg font-bold tracking-widest ${condition.color}`;
+                
+                const bars = condEl.nextElementSibling.children;
+                for(let bar of bars) {
+                    bar.className = bar.className.replace(/bg-\w+-\d+|bg-neon\w+(\/\d+)?/, condition.bg);
+                }
+
+                detailsPanel.style.opacity = '1';
+                
+                // Pan map smoothly to selected location
+                map.panTo(new L.LatLng(county.lat, county.lon));
+                
+            }, 300);
+        }
+
+        // Run Initialization on Load
+        window.addEventListener('load', initWeatherData);
+
+    </script>
+</body>
+</html>
